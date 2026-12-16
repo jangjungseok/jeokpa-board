@@ -131,8 +131,9 @@ function nums(t){
  return t.replace(/(?<=^|[\s×xX*kK\d]|케이|키로|킬로|에)[영공일이삼사오육륙칠팔구십백천만]+(?:점[영공일이삼사오육륙칠팔구]+)?(?=$|[\s×xX*kK,]|에|와|하고|케이|미리|밀리|mm|곱하기|킬로|키로|미터)/g,m=>knum(m))
   .replace(/(\d)\s*점\s*(\d)/g,'$1.$2');
 }
-const KP=/(\d+)\s*(?:케이|k|K|킬로|키로)\s*(\d{1,3})?(?![\d.])/;
-function fmtLoc(t){t=nums(norm(t));const m=t.match(KP);return m?t.replace(KP,m[1]+'k'+(m[2]||'0').padStart(3,'0')):t}
+const KP=/(\d+)\s*(?:킬로미터|키로미터|케이엠|km|KM|Km|케이|k|K|킬로|키로)\s*(\d{1,3})?(?![\d.])/;
+const KPD=/(\d+)\.(\d{1,3})\s*(?:킬로미터|키로미터|케이엠|km|KM|Km|킬로|키로|케이|k|K)/; // 28.3km → 28k300
+function fmtLoc(t){t=nums(norm(t)).replace(KPD,(m,a,b)=>a+'k'+b.padEnd(3,'0'));const m=t.match(KP);return m?t.replace(KP,m[1]+'k'+(m[2]||'0').padStart(3,'0')):t}
 function fmtBody(t){
  t=nums(norm(t));const mm=/미리|밀리|mm/.test(t);
  const u=t.replace(/밀리미터|미리|밀리|mm/g,' ').replace(/곱하기|[×xX*,]|(?<=\d)\s*(에|와|하고)(?=\s|$|\d)/g,' ');
@@ -155,7 +156,7 @@ function parse(text,target){
  S.f.forEach(o=>{[o.lb,...o.keys].forEach(w=>{const re=new RegExp(kre(w),'g');let m;while((m=re.exec(text)))all.push({i:m.index,end:m.index+m[0].length,k:o.k})})});
  all.sort((a,b)=>a.i-b.i||b.end-a.end);
  const hits=[];all.forEach(h=>{const p=hits[hits.length-1];if(!p||h.i>=p.end)hits.push(h)});
- const free=t=>{t=nums(t);const m=t.match(KP);
+ const free=t=>{t=nums(t).replace(KPD,(m,a,b)=>a+'k'+b.padEnd(3,'0'));const m=t.match(KP);
   if(m){put('loc',fmtLoc(m[0]));const rest=norm(t.replace(m[0],' '));if(rest)put('body',keepWord(fmtBody(rest)));return}
   if(/\d/.test(t))put('body',keepWord(fmtBody(t)));};
  if(!hits.length)free(text);
