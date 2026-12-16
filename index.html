@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1f4a3a">
+<title>적파 보드판</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--board:#1f4a3a;--acc:#ff6a13;--bg:#0e100e;--ink:#f2f2f0;--mute:#a7ada7;--card:#1a1d1a;--line:#2e332e}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,"Noto Sans KR",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+#app{display:flex;flex-direction:column;height:100dvh;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom)}
+#view{position:relative;background:#000;flex:none}
+#cv{display:block;width:100%;height:auto}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .25s}
+#zoomb{position:absolute;right:8px;top:8px;display:flex;gap:6px}
+#zoomb button{min-height:40px;min-width:48px;border-radius:20px;border:0;background:rgba(0,0,0,.55);color:#fff;font-weight:700;font-size:15px}
+#ask{background:var(--board);color:#fff;font-size:19px;font-weight:800;line-height:1.3;padding:12px 14px}
+#ask.save{background:var(--acc)}
+#live{color:var(--mute);font-size:15px;padding:6px 14px;min-height:30px}
+#vals{flex:1;overflow:auto;padding:0 12px}
+.v{display:grid;grid-template-columns:4.2em 1fr;gap:8px;padding:9px 4px;border-bottom:1px solid var(--line);font-size:16px}
+.v b{color:var(--mute);font-weight:600}
+.v span{font-weight:700;word-break:keep-all}
+.v.cur span{color:var(--acc)}
+#bar{display:grid;grid-template-columns:1fr 1.3fr 1fr;gap:8px;padding:10px 12px}
+button{font:inherit;cursor:pointer}
+#bar button{min-height:64px;border-radius:16px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:800;font-size:16px}
+#shot{background:#fff!important;color:#111!important;font-size:18px!important}
+#mic.on{background:#c11!important;border-color:#c11!important}
+#shots{display:flex;gap:6px;overflow-x:auto;padding:4px 12px 0}
+#shots img{height:46px;border-radius:6px;flex:none}
+dialog{border:0;border-radius:16px;background:var(--card);color:var(--ink);width:min(94vw,480px);padding:16px}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+dialog h2{margin:0 0 10px;font-size:19px}
+dialog label{display:grid;gap:4px;margin-bottom:10px;font-size:14px;color:var(--mute)}
+dialog input,dialog select{font:inherit;font-size:17px;min-height:48px;padding:0 10px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.row{display:flex;gap:8px}.row>*{flex:1}
+.btn{min-height:52px;border-radius:12px;border:0;background:var(--board);color:#fff;font-weight:800;font-size:17px}
+.btn.alt{background:var(--line)}
+#lock{position:fixed;inset:0;background:var(--board);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;z-index:9;padding:24px;text-align:center}
+#lock h1{margin:0;font-size:28px}
+#lock input{font-size:28px;text-align:center;width:180px;min-height:60px;border-radius:12px;border:0;letter-spacing:6px}
+#start{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.6)}
+#start button{min-height:64px;padding:0 28px;border-radius:16px;border:0;background:var(--acc);color:#fff;font-size:20px;font-weight:800}
+#toast{position:fixed;left:50%;top:40%;transform:translateX(-50%);background:rgba(0,0,0,.85);color:#fff;padding:12px 18px;border-radius:12px;font-size:17px;font-weight:700;display:none;z-index:8;max-width:90vw;text-align:center}
+</style>
+</head>
+<body>
+<div id="lock" hidden>
+<h1>적파 보드판</h1>
+<p>비밀번호를 넣으세요</p>
+<input id="pin" type="password" inputmode="numeric" autocomplete="off">
+<button class="btn" id="pinGo" style="width:180px">열기</button>
+<p id="pinMsg"></p>
+</div>
+
+<div id="app">
+<div id="view">
+<canvas id="cv" width="1200" height="900"></canvas>
+<div id="flash"></div>
+<div id="zoomb" hidden><button id="zo" type="button">－</button><button id="zv" type="button">1x</button><button id="zi" type="button">＋</button></div>
+<div id="start"><button id="startB" type="button">▶ 카메라·음성 시작</button></div>
+</div>
+<div id="ask">▶ 시작을 누르세요</div>
+<div id="live"></div>
+<div id="shots"></div>
+<div id="vals"></div>
+<div id="bar">
+<button id="edit" type="button">✎ 수정</button>
+<button id="shot" type="button">● 기록</button>
+<button id="mic" type="button">🎤 음성</button>
+</div>
+</div>
+
+<dialog id="dlg">
+<h2>보드판 내용</h2>
+<div id="form"></div>
+<label>보드판 위치<select id="pos"><option value="bl">왼쪽 아래</option><option value="br">오른쪽 아래</option><option value="tl">왼쪽 위</option><option value="tr">오른쪽 위</option></select></label>
+<label>보드판 크기<select id="sz"><option value="34">작게</option><option value="42">보통</option><option value="52">크게</option></select></label>
+<div class="row"><button class="btn alt" id="setup" type="button">음성 세팅 다시</button><button class="btn" id="dlgOk" type="button">닫기</button></div>
+</dialog>
+<div id="toast"></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+/* ---------- 비밀번호 (기본 0738) ---------- */
+const PIN_HASH='02fbfaf9c0f241c8a7366e30cafff5f6';
+async function hash(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('boardcam:'+t));return [...new Uint8Array(b)].slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join('')}
+let unlocked=false;try{unlocked=localStorage.getItem('bc_ok')===PIN_HASH}catch(e){}
+if(!unlocked){$('lock').hidden=false;$('pin').focus()}
+async function tryPin(){if(await hash($('pin').value)===PIN_HASH){try{localStorage.setItem('bc_ok',PIN_HASH)}catch(e){}$('lock').hidden=true}else{$('pinMsg').textContent='비밀번호가 다릅니다';$('pin').value=''}}
+$('pinGo').addEventListener('click',tryPin);
+$('pin').addEventListener('keydown',e=>{if(e.key==='Enter')tryPin()});
+
+/* ---------- 상태 ---------- */
+const DEF=[
+ {k:'name',lb:'공사명',v:'',keys:['공사명','사업명']},
+ {k:'kind',lb:'공종',v:'도상 외관조사',keys:['공종']},
+ {k:'loc',lb:'위치',v:'',keys:['위치','스테이션','구간']},
+ {k:'body',lb:'내용',v:'',keys:['내용']},
+ {k:'date',lb:'날짜',v:'',keys:['날짜','일자']}
+];
+let S={f:DEF.map(o=>({...o})),pos:'bl',sz:42,day:''};
+try{const s=JSON.parse(localStorage.getItem('bc_state')||'null');if(s&&s.f){S={...S,...s};S.f=DEF.map(d=>{const o=s.f.find(x=>x.k===d.k)||{};return{...d,v:o.v??d.v}})}}catch(e){}
+const F=k=>S.f.find(o=>o.k===k);
+const ymd=d=>String(d.getFullYear()).slice(2)+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+String(d.getDate()).padStart(2,'0');
+const today=()=>ymd(new Date());
+F('date').v=today();
+const store=()=>{try{localStorage.setItem('bc_state',JSON.stringify(S))}catch(e){}};
+const toast=(t,ms)=>{const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',ms||1800)};
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let step='idle';
+function renderVals(){
+ const cur={name:'name',kind:'kind',body:'body',ready:'loc'}[step];
+ $('vals').innerHTML=S.f.map(o=>`<div class="v${cur===o.k?' cur':''}"><b>${esc(o.lb)}</b><span>${esc(o.v||'—')}</span></div>`).join('');
+}
+function done(){renderVals();store()}
+
+/* ---------- 말 → 칸 ---------- */
+const DG={영:0,공:0,일:1,이:2,삼:3,사:4,오:5,육:6,륙:6,칠:7,팔:8,구:9},UN={십:10,백:100,천:1000};
+function kint(t){let tot=0,sec=0,n=null;for(const ch of t){if(ch in DG)n=n===null?DG[ch]:n*10+DG[ch];else if(ch in UN){sec+=(n===null?1:n)*UN[ch];n=null}else if(ch==='만'){tot+=(sec+(n||0)||1)*10000;sec=0;n=null}}return tot+sec+(n||0)}
+function knum(t){const [i,f]=t.split('점');return f!==undefined?kint(i)+'.'+[...f].map(c=>DG[c]).join(''):String(kint(i))}
+const norm=t=>t.replace(/\s+/g,' ').trim();
+function nums(t){
+ return t.replace(/(?<=^|[\s×xX*k\d])[영공일이삼사오육륙칠팔구십백천만]+(?:점[영공일이삼사오육륙칠팔구]+)?(?=$|[\s×xX*kK,]|에|와|하고|케이|미리|밀리|mm|곱하기|킬로|키로|미터)/g,m=>knum(m))
+  .replace(/(\d)\s*점\s*(\d)/g,'$1.$2');
+}
+const KP=/(\d+)\s*(?:케이|k|K|킬로|키로)\s*(\d{1,3})(?!\d)/;
+function fmtLoc(t){t=nums(norm(t));const m=t.match(KP);return m?t.replace(KP,m[1]+'k'+m[2].padStart(3,'0')):t}
+function fmtBody(t){
+ t=nums(norm(t));const mm=/미리|밀리|mm/.test(t);
+ const u=t.replace(/밀리미터|미리|밀리|mm/g,' ').replace(/곱하기|[×xX*,]|(?<=\d)\s*(에|와|하고)(?=\s|$|\d)/g,' ');
+ const ns=u.match(/\d+(?:\.\d+)?/g)||[];const words=norm(u.replace(/\d+(?:\.\d+)?/g,' '));
+ if(ns.length===2)return (words?words+' ':'')+ns[0]+'mm×'+ns[1]+'mm';
+ if(ns.length===1&&mm)return (words?words+' ':'')+ns[0]+'mm';
+ return norm(t);
+}
+const keepWord=v=>{if(/^[\d.]+mm/.test(v)){const w=norm((F('body').v||'').replace(/[\d.]+mm|×/g,' '));return w?w+' '+v:v}return v};
+const FMT={loc:fmtLoc,body:v=>keepWord(fmtBody(v))};
+const fmt=(k,v)=>FMT[k]?FMT[k](v):norm(v);
+const kre=w=>w.replace(/\s/g,'').split('').join('\\s*');
+let touched=new Set();
+const put=(k,v)=>{F(k).v=v;touched.add(k)};
+const hasLabel=t=>S.f.some(o=>[o.lb,...o.keys].some(w=>new RegExp('^\\s*'+kre(w)).test(t)));
+function parse(text,target){
+ text=norm(text);touched=new Set();if(!text)return touched;
+ if(target){put(target,fmt(target,text));done();return touched}
+ const all=[];
+ S.f.forEach(o=>{[o.lb,...o.keys].forEach(w=>{const re=new RegExp(kre(w),'g');let m;while((m=re.exec(text)))all.push({i:m.index,end:m.index+m[0].length,k:o.k})})});
+ all.sort((a,b)=>a.i-b.i||b.end-a.end);
+ const hits=[];all.forEach(h=>{const p=hits[hits.length-1];if(!p||h.i>=p.end)hits.push(h)});
+ const free=t=>{t=nums(t);const m=t.match(KP);
+  if(m){put('loc',fmtLoc(m[0]));const rest=norm(t.replace(m[0],' '));if(rest)put('body',keepWord(fmtBody(rest)));return}
+  if(/\d/.test(t))put('body',keepWord(fmtBody(t)));};
+ if(!hits.length)free(text);
+ else{if(hits[0].i>0)free(text.slice(0,hits[0].i));
+  hits.forEach((h,i)=>{const v=text.slice(h.end,i+1<hits.length?hits[i+1].i:text.length).replace(/^[\s:]+/,'').replace(/[\s,.]+$/,'').trim();if(v)put(h.k,fmt(h.k,v))})}
+ done();return touched;
+}
+
+/* ---------- 단계 ---------- */
+const P={idle:'🎤 음성을 켜세요',name:'공사명을 말하세요 (“그대로” 가능)',kind:'공종을 말하세요 (“그대로” 가능)',body:'내용을 말하세요 (예: 균열 이점삼 육백)',
+ ready:'스테이션을 말하고 → “기록”'};
+function go(s){step=s;$('ask').textContent=P[s];$('ask').className='';renderVals()}
+const dayDone=()=>S.day===today()&&F('name').v;
+function handle(raw){
+ const t=norm(raw);if(!t)return;$('live').textContent='들은 말: '+t;const c=t.replace(/\s/g,'');
+ if(/^(그만|정지|음성꺼)/.test(c)){stopRec();return}
+ if(/^(세팅|설정)(다시)?$/.test(c)){go('name');beep();return}
+ if(/^(확대|줌인)/.test(c)){zoomBy(1);return}
+ if(/^(축소|줌아웃)/.test(c)){zoomBy(-1);return}
+ const keep=/^(그대로|네|예|다음|통과|맞아|좋아)/.test(c);
+ if(step==='name'||step==='kind'||step==='body'){
+  if(!keep)parse(t,hasLabel(t)?null:step);
+  beep();
+  if(step==='name')go('kind');else if(step==='kind')go('body');else{S.day=today();store();go('ready')}
+  return;
+ }
+ if(/(기록|마크|촬영|찍어|저장)$/.test(c)){
+  const pre=t.replace(/(기록|마크|촬영|찍어|저장)\s*$/,'').trim();
+  if(pre)parse(pre,null);
+  shoot();return;
+ }
+ const tc=parse(t,null);
+ if(tc.size)beep();else toast('못 알아들었습니다: '+t);
+}
+
+/* ---------- 소리·진동 ---------- */
+let ac=null;
+function beep(f,d){try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}try{if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f||880;g.gain.value=.2;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+(d||.1))}catch(e){}}
+
+/* ---------- 음성 인식 (계속 듣기) ---------- */
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+let rec=null,recOn=false;
+function startRec(){
+ if(!SR){toast('이 브라우저는 음성 인식이 안 됩니다. 크롬으로 여세요',3000);return}
+ recOn=true;$('mic').classList.add('on');$('mic').textContent='■ 듣는 중';
+ if(!rec){rec=new SR();rec.lang='ko-KR';rec.continuous=true;rec.interimResults=true;
+  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)handle(r[0].transcript);else $('live').textContent='… '+r[0].transcript}};
+  rec.onerror=e=>{if(e.error==='not-allowed'){recOn=false;toast('마이크 권한을 허용해 주세요',3000);micUI()}};
+  rec.onend=()=>{if(recOn)setTimeout(()=>{try{rec.start()}catch(e){}},250);else micUI()};}
+ try{rec.start()}catch(e){}
+ if(step==='idle')go(dayDone()?'ready':'name');
+}
+function stopRec(){recOn=false;try{rec&&rec.stop()}catch(e){}micUI();go('idle')}
+function micUI(){$('mic').classList.toggle('on',recOn);$('mic').textContent=recOn?'■ 듣는 중':'🎤 음성'}
+$('mic').addEventListener('click',()=>{if(recOn)stopRec();else{initAudio();startRec()}});
+function initAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
+
+/* ---------- 카메라 ---------- */
+const video=document.createElement('video');video.playsInline=true;video.muted=true;
+let track=null,zoomCap=null,zoom=1;
+async function startCam(){
+ try{
+  const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:4096},height:{ideal:2160}}});
+  video.srcObject=st;await video.play();track=st.getVideoTracks()[0];
+  const cap=track.getCapabilities?track.getCapabilities():{};
+  if(cap.zoom){zoomCap=cap.zoom;zoom=cap.zoom.min||1;$('zoomb').hidden=false;$('zv').textContent=zoom.toFixed(1)+'x'}
+  $('start').hidden=true;requestAnimationFrame(loop);
+ }catch(e){toast('카메라를 열 수 없습니다. 카메라 권한을 허용해 주세요',3500)}
+}
+function zoomBy(d){if(!zoomCap)return;const step=Math.max(zoomCap.step||.1,(zoomCap.max-zoomCap.min)/8);zoom=Math.min(zoomCap.max,Math.max(zoomCap.min,zoom+d*step));track.applyConstraints({advanced:[{zoom}]}).catch(()=>{});$('zv').textContent=zoom.toFixed(1)+'x'}
+$('zi').addEventListener('click',()=>zoomBy(1));$('zo').addEventListener('click',()=>zoomBy(-1));
+$('zv').addEventListener('click',()=>{if(!zoomCap)return;zoom=zoomCap.min||1;zoomBy(0)});
+$('startB').addEventListener('click',()=>{initAudio();startCam();startRec()});
+
+/* 세로로 들어도 가운데를 가로 4:3으로 잘라 씀 */
+function crop(){const w=video.videoWidth,h=video.videoHeight;
+ if(w/h<4/3){const ch=Math.round(w*3/4);return{x:0,y:Math.round((h-ch)/2),w,h:ch}}
+ const cw=Math.round(h*4/3);return{x:Math.round((w-cw)/2),y:0,w:cw,h}}
+function fitFont(c,txt,maxW,size,weight){let s=size;do{c.font=`${weight} ${s}px system-ui,"Noto Sans KR",sans-serif`;if(c.measureText(txt).width<=maxW)break;s*=.93}while(s>size*.45);return s}
+function wrap(c,txt,maxW){const out=[];let line='';for(const ch of txt){if(c.measureText(line+ch).width>maxW&&line){out.push(line);line=ch}else line+=ch}if(line)out.push(line);return out}
+function board(c,W,H){
+ const rows=S.f;const bw=W*S.sz/100,rh=bw*0.105,lw=bw*0.24,pad=rh*.22,fs=rh*.46;
+ const lines=rows.map(o=>{c.font=`500 ${fs}px system-ui,sans-serif`;const l=wrap(c,o.v||'',bw-lw-pad*2);return l.length>2?[l[0],l.slice(1).join('')]:l.length?l:['']});
+ const hs=lines.map(l=>l.length>1?rh*1.6:rh);const bh=hs.reduce((a,b)=>a+b,0);
+ const m=Math.min(W,H)*0.025;const x=S.pos.includes('l')?m:W-bw-m,y=S.pos.includes('t')?m:H-bh-m;
+ c.fillStyle='#1f4a3a';c.fillRect(x,y,bw,bh);c.strokeStyle='#e9efe9';c.lineWidth=Math.max(1.5,rh*.035);c.strokeRect(x,y,bw,bh);
+ let yy=y;
+ rows.forEach((o,i)=>{const h=hs[i];
+  if(i){c.beginPath();c.moveTo(x,yy);c.lineTo(x+bw,yy);c.stroke()}
+  c.fillStyle='#fff';c.textBaseline='middle';c.textAlign='center';fitFont(c,o.lb,lw-pad,fs,700);c.fillText(o.lb,x+lw/2,yy+h/2);
+  c.textAlign='left';const L=lines[i];
+  if(L.length===1){fitFont(c,L[0],bw-lw-pad*2,fs,500);c.fillText(L[0],x+lw+pad,yy+h/2)}
+  else L.forEach((t,j)=>{fitFont(c,t,bw-lw-pad*2,fs*.9,500);c.fillText(t,x+lw+pad,yy+h*(j?0.7:0.3))});
+  yy+=h});
+ c.beginPath();c.moveTo(x+lw,y);c.lineTo(x+lw,y+bh);c.stroke();
+}
+const cv=$('cv'),cx=cv.getContext('2d');
+function loop(){
+ if(video.videoWidth){const k=crop();const W=cv.width,H=Math.round(W*k.h/k.w);if(cv.height!==H)cv.height=H;cx.drawImage(video,k.x,k.y,k.w,k.h,0,0,W,H);board(cx,W,H)}
+ requestAnimationFrame(loop);
+}
+// 시작 전 미리보기
+(function idle(){cx.fillStyle='#333';cx.fillRect(0,0,cv.width,cv.height);board(cx,cv.width,cv.height)})();
+
+/* ---------- 기록 (촬영 + 저장) ---------- */
+const safe=s=>String(s||'').replace(/[\\/:*?"<>|\s]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40);
+let busy=false;
+function shoot(){
+ if(!video.videoWidth){toast('카메라를 먼저 시작하세요');return}
+ if(busy)return;busy=true;
+ const k=crop();const out=document.createElement('canvas');out.width=k.w;out.height=k.h;const c=out.getContext('2d');
+ c.drawImage(video,k.x,k.y,k.w,k.h,0,0,k.w,k.h);board(c,k.w,k.h);
+ $('flash').style.opacity=1;setTimeout(()=>$('flash').style.opacity=0,120);beep(1200,.15);
+ const d=new Date(),t=[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join('');
+ const fn=[safe(F('loc').v),safe(String(F('body').v||'').replace(/×/g,' '))].filter(Boolean).join('_')+'.jpg'; /* 예: 25k300_균열_2.5mm_600mm.jpg */
+ out.toBlob(b=>{busy=false;if(!b){toast('저장 실패');return}
+  const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();
+  const im=new Image();im.src=u;$('shots').prepend(im);
+  $('ask').textContent='기록됨: '+(F('loc').v||'')+'  → 다음 스테이션';$('ask').className='save';
+  setTimeout(()=>{if(step==='ready')go('ready')},2000);
+ },'image/jpeg',0.92);
+}
+$('shot').addEventListener('click',()=>{initAudio();shoot()});
+
+/* ---------- 손으로 수정 ---------- */
+function openDlg(){
+ $('form').innerHTML=S.f.map(o=>`<label>${esc(o.lb)}<input id="e_${o.k}" value="${esc(o.v)}"></label>`).join('');
+ $('pos').value=S.pos;$('sz').value=String(S.sz);$('dlg').showModal();
+}
+$('edit').addEventListener('click',openDlg);
+$('vals').addEventListener('click',openDlg);
+$('form').addEventListener('input',e=>{const k=e.target.id.slice(2);if(F(k)){F(k).v=e.target.value;done()}});
+$('pos').addEventListener('input',e=>{S.pos=e.target.value;store()});
+$('sz').addEventListener('input',e=>{S.sz=+e.target.value;store()});
+$('dlgOk').addEventListener('click',()=>$('dlg').close());
+$('setup').addEventListener('click',()=>{$('dlg').close();go('name');if(!recOn){initAudio();startRec()}});
+
+renderVals();
+if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
