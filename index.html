@@ -133,10 +133,11 @@ function nums(t){
 }
 const KP=/(\d+)\s*(?:킬로미터|키로미터|케이엠|km|KM|Km|케이|k|K|킬로|키로)\s*(\d{1,3})?(?![\d.])/;
 const KPD=/(\d+)\.(\d{1,3})\s*(?:킬로미터|키로미터|케이엠|km|KM|Km|킬로|키로|케이|k|K)/; // 28.3km → 28k300
-const DIR=/(상\s*선|하\s*선|상\s*행|하\s*행|단\s*선)/;
+const DIR=/(상\s*선|하\s*선|상\s*행|하\s*행|단\s*선|(?<=^|\s)[상하](?=\s|\d|$))/;
+const dirName=d=>{d=d.replace(/\s/g,'');return d==='상'?'상선':d==='하'?'하선':d};
 /* 상선/하선은 한 번 말하면 다음 위치에도 유지 */
 function withDir(raw,loc){const d=(raw.match(DIR)||[])[1];const prev=((F('loc').v||'').match(/^(상선|하선|상행|하행|단선)/)||[])[1];
- const dir=d?d.replace(/\s/g,''):prev;loc=norm(loc.replace(DIR,' '));return dir?dir+' '+loc:loc}
+ const dir=d?dirName(d):prev;loc=norm(loc.replace(DIR,' '));if(!loc)loc=norm((F('loc').v||'').replace(/^(상선|하선|상행|하행|단선)/,''));return dir?dir+' '+loc:loc}
 function fmtLoc0(t){t=nums(norm(t)).replace(KPD,(m,a,b)=>a+'km'+b.padEnd(3,'0'));const m=t.match(KP);return m?t.replace(KP,m[1]+'km'+(m[2]||'0').padStart(3,'0')):t}
 function fmtBody(t){
  t=nums(norm(t));const mm=/미리|밀리|mm/.test(t);
@@ -163,6 +164,7 @@ function parse(text,target){
  const hits=[];all.forEach(h=>{const p=hits[hits.length-1];if(!p||h.i>=p.end)hits.push(h)});
  const free=t=>{t=nums(t).replace(KPD,(m,a,b)=>a+'km'+b.padEnd(3,'0'));const m=t.match(KP);
   if(m){const dm=(t.match(DIR)||[''])[0];put('loc',withDir(dm,fmtLoc0(m[0])));const rest=norm(t.replace(m[0],' ').replace(DIR,' '));if(rest)put('body',keepWord(fmtBody(rest)));return}
+  if(DIR.test(t)&&!norm(t.replace(DIR,' '))){put('loc',withDir(t,''));return}
   if(/\d/.test(t))put('body',keepWord(fmtBody(t)));};
  if(!hits.length)free(text);
  else{if(hits[0].i>0)free(text.slice(0,hits[0].i));
