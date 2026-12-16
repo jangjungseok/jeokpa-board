@@ -105,8 +105,8 @@ const DEF=[
  {k:'body',lb:'내용',v:'',keys:['내용']},
  {k:'date',lb:'날짜',v:'',keys:['날짜','일자']}
 ];
-let S={f:DEF.map(o=>({...o})),pos:'bl',sz:42,day:''};
-try{const s=JSON.parse(localStorage.getItem('bc_state')||'null');if(s&&s.f){S={...S,...s};S.f=DEF.map(d=>{const o=s.f.find(x=>x.k===d.k)||{};return{...d,v:o.v??d.v}})}}catch(e){}
+let S={f:DEF.map(o=>({...o})),pos:'br',sz:42,day:''};
+try{const s=JSON.parse(localStorage.getItem('bc_state')||'null');if(s&&s.f){S={...S,...s};S.f=DEF.map(d=>{const o=s.f.find(x=>x.k===d.k)||{};return{...d,v:o.v??d.v}})}if(!S.m2){S.pos='br';S.m2=1}}catch(e){}
 const F=k=>S.f.find(o=>o.k===k);
 const ymd=d=>String(d.getFullYear()).slice(2)+'.'+String(d.getMonth()+1).padStart(2,'0')+'.'+String(d.getDate()).padStart(2,'0');
 const today=()=>ymd(new Date());
@@ -114,9 +114,9 @@ F('date').v=today();
 const store=()=>{try{localStorage.setItem('bc_state',JSON.stringify(S))}catch(e){}};
 const toast=(t,ms)=>{const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',ms||1800)};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let step='idle';
+let step='idle',pending=null;
 function renderVals(){
- const cur={name:'name',kind:'kind',body:'body',ready:'loc'}[step];
+ const cur=pending||{name:'name',kind:'kind',body:'body',ready:'loc'}[step];
  $('vals').innerHTML=S.f.map(o=>`<div class="v${cur===o.k?' cur':''}"><b>${esc(o.lb)}</b><span>${esc(o.v||'—')}</span></div>`).join('');
 }
 function done(){renderVals();store()}
@@ -125,13 +125,14 @@ function done(){renderVals();store()}
 const DG={영:0,공:0,일:1,이:2,삼:3,사:4,오:5,육:6,륙:6,칠:7,팔:8,구:9},UN={십:10,백:100,천:1000};
 function kint(t){let tot=0,sec=0,n=null;for(const ch of t){if(ch in DG)n=n===null?DG[ch]:n*10+DG[ch];else if(ch in UN){sec+=(n===null?1:n)*UN[ch];n=null}else if(ch==='만'){tot+=(sec+(n||0)||1)*10000;sec=0;n=null}}return tot+sec+(n||0)}
 function knum(t){const [i,f]=t.split('점');return f!==undefined?kint(i)+'.'+[...f].map(c=>DG[c]).join(''):String(kint(i))}
-const norm=t=>t.replace(/\s+/g,' ').trim();
+const norm=t=>t.replace(/(?<!\d)[.?!。]|[.?!。](?!\d)/g,' ').replace(/\s+/g,' ').trim();
 function nums(t){
- return t.replace(/(?<=^|[\s×xX*k\d])[영공일이삼사오육륙칠팔구십백천만]+(?:점[영공일이삼사오육륙칠팔구]+)?(?=$|[\s×xX*kK,]|에|와|하고|케이|미리|밀리|mm|곱하기|킬로|키로|미터)/g,m=>knum(m))
+ t=t.replace(/(?<![\d.])(\d)(?=\s*[십백천])/g,d=>'영일이삼사오육칠팔구'[d]); // 3백 → 삼백
+ return t.replace(/(?<=^|[\s×xX*kK\d]|케이|키로|킬로|에)[영공일이삼사오육륙칠팔구십백천만]+(?:점[영공일이삼사오육륙칠팔구]+)?(?=$|[\s×xX*kK,]|에|와|하고|케이|미리|밀리|mm|곱하기|킬로|키로|미터)/g,m=>knum(m))
   .replace(/(\d)\s*점\s*(\d)/g,'$1.$2');
 }
-const KP=/(\d+)\s*(?:케이|k|K|킬로|키로)\s*(\d{1,3})(?!\d)/;
-function fmtLoc(t){t=nums(norm(t));const m=t.match(KP);return m?t.replace(KP,m[1]+'k'+m[2].padStart(3,'0')):t}
+const KP=/(\d+)\s*(?:케이|k|K|킬로|키로)\s*(\d{1,3})?(?![\d.])/;
+function fmtLoc(t){t=nums(norm(t));const m=t.match(KP);return m?t.replace(KP,m[1]+'k'+(m[2]||'0').padStart(3,'0')):t}
 function fmtBody(t){
  t=nums(norm(t));const mm=/미리|밀리|mm/.test(t);
  const u=t.replace(/밀리미터|미리|밀리|mm/g,' ').replace(/곱하기|[×xX*,]|(?<=\d)\s*(에|와|하고)(?=\s|$|\d)/g,' ');
@@ -140,7 +141,7 @@ function fmtBody(t){
  if(ns.length===1&&mm)return (words?words+' ':'')+ns[0]+'mm';
  return norm(t);
 }
-const keepWord=v=>{if(/^[\d.]+mm/.test(v)){const w=norm((F('body').v||'').replace(/[\d.]+mm|×/g,' '));return w?w+' '+v:v}return v};
+const keepWord=v=>{if(/^[\d.]+mm/.test(v)){const w=norm((F('body').v||'').replace(/\d+\s*k\s*\d*|[\d.]+\s*mm|[\d.]+|×/gi,' '));return w?w+' '+v:v}return v};
 const FMT={loc:fmtLoc,body:v=>keepWord(fmtBody(v))};
 const fmt=(k,v)=>FMT[k]?FMT[k](v):norm(v);
 const kre=w=>w.replace(/\s/g,'').split('').join('\\s*');
@@ -165,7 +166,7 @@ function parse(text,target){
 
 /* ---------- 단계 ---------- */
 const P={idle:'🎤 음성을 켜세요',name:'공사명을 말하세요 (“그대로” 가능)',kind:'공종을 말하세요 (“그대로” 가능)',body:'내용을 말하세요 (예: 균열 이점삼 육백)',
- ready:'스테이션을 말하고 → “기록”'};
+ ready:'“위치” → 스테이션, “내용” → 3.5에 500, 이상 없으면 “기록”'};
 function go(s){step=s;$('ask').textContent=P[s];$('ask').className='';renderVals()}
 const dayDone=()=>S.day===today()&&F('name').v;
 function handle(raw){
@@ -181,29 +182,39 @@ function handle(raw){
   if(step==='name')go('kind');else if(step==='kind')go('body');else{S.day=today();store();go('ready')}
   return;
  }
- if(/(기록|마크|촬영|찍어|저장)$/.test(c)){
-  const pre=t.replace(/(기록|마크|촬영|찍어|저장)\s*$/,'').trim();
+ if(SHOT.test(c)){
+  const pre=t.slice(0,t.search(SHOT_SP)).trim();
   if(pre)parse(pre,null);
   shoot();return;
  }
+ // "위치" / "내용" 처럼 항목 이름만 말하면 → 다음 말을 그 칸에 넣음
+ const only=S.f.find(o=>[o.lb,...o.keys].some(w=>w.replace(/\s/g,'')===c.replace(/(을|를|수정|변경|바꿔)$/,'')));
+ if(only){pending=only.k;$('ask').textContent=only.lb+'을(를) 말하세요';$('ask').className='save';beep(660);renderVals();return}
+ if(pending){const k=pending;pending=null;parse(t,k);beep();go('ready');return}
  const tc=parse(t,null);
  if(tc.size)beep();else toast('못 알아들었습니다: '+t);
 }
 
 /* ---------- 소리·진동 ---------- */
 let ac=null;
+const SHOT=/(기록|마크|촬영|찍어|찰칵)/,SHOT_SP=/기\s*록|마\s*크|촬\s*영|찍\s*어|찰\s*칵/;
 function beep(f,d){try{navigator.vibrate&&navigator.vibrate(40)}catch(e){}try{if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.frequency.value=f||880;g.gain.value=.2;o.connect(g);g.connect(ac.destination);o.start();o.stop(ac.currentTime+(d||.1))}catch(e){}}
 
 /* ---------- 음성 인식 (계속 듣기) ---------- */
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
-let rec=null,recOn=false;
+let rec=null,recOn=false,shotFired=false,lastFinal={t:'',at:0};
 function startRec(){
  if(!SR){toast('이 브라우저는 음성 인식이 안 됩니다. 크롬으로 여세요',3000);return}
  recOn=true;$('mic').classList.add('on');$('mic').textContent='■ 듣는 중';
- if(!rec){rec=new SR();rec.lang='ko-KR';rec.continuous=true;rec.interimResults=true;
-  rec.onresult=e=>{for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)handle(r[0].transcript);else $('live').textContent='… '+r[0].transcript}};
+ if(!rec){rec=new SR();rec.lang='ko-KR';rec.continuous=false;rec.interimResults=true;
+  /* 한 마디씩 듣고 끝나면 다시 시작 (안드로이드에서 이전 말이 겹쳐 오는 문제 방지) */
+  rec.onstart=()=>{shotFired=false};
+  rec.onresult=e=>{const r=e.results[e.results.length-1];const t=r[0].transcript;const c=t.replace(/[\s.?!]/g,'');
+   if(r.isFinal){if(shotFired&&/^(기록|마크|촬영|찍어|찰칵)/.test(c))return;if(t===lastFinal.t&&Date.now()-lastFinal.at<2500)return;lastFinal={t,at:Date.now()};handle(t)}
+   else{$('live').textContent='… '+t;
+    if(!shotFired&&step==='ready'&&/^(기록|마크|촬영|찍어|찰칵)$/.test(c)){shotFired=true;shoot()}}};
   rec.onerror=e=>{if(e.error==='not-allowed'){recOn=false;toast('마이크 권한을 허용해 주세요',3000);micUI()}};
-  rec.onend=()=>{if(recOn)setTimeout(()=>{try{rec.start()}catch(e){}},250);else micUI()};}
+  rec.onend=()=>{if(recOn)setTimeout(()=>{try{rec.start()}catch(e){}},120);else micUI()};}
  try{rec.start()}catch(e){}
  if(step==='idle')go(dayDone()?'ready':'name');
 }
@@ -240,11 +251,11 @@ function board(c,W,H){
  const lines=rows.map(o=>{c.font=`500 ${fs}px system-ui,sans-serif`;const l=wrap(c,o.v||'',bw-lw-pad*2);return l.length>2?[l[0],l.slice(1).join('')]:l.length?l:['']});
  const hs=lines.map(l=>l.length>1?rh*1.6:rh);const bh=hs.reduce((a,b)=>a+b,0);
  const m=Math.min(W,H)*0.025;const x=S.pos.includes('l')?m:W-bw-m,y=S.pos.includes('t')?m:H-bh-m;
- c.fillStyle='#1f4a3a';c.fillRect(x,y,bw,bh);c.strokeStyle='#e9efe9';c.lineWidth=Math.max(1.5,rh*.035);c.strokeRect(x,y,bw,bh);
+ c.fillStyle='#fff';c.fillRect(x,y,bw,bh);c.strokeStyle='#111';c.lineWidth=Math.max(1.5,rh*.035);c.strokeRect(x,y,bw,bh);
  let yy=y;
  rows.forEach((o,i)=>{const h=hs[i];
   if(i){c.beginPath();c.moveTo(x,yy);c.lineTo(x+bw,yy);c.stroke()}
-  c.fillStyle='#fff';c.textBaseline='middle';c.textAlign='center';fitFont(c,o.lb,lw-pad,fs,700);c.fillText(o.lb,x+lw/2,yy+h/2);
+  c.fillStyle='#111';c.textBaseline='middle';c.textAlign='center';fitFont(c,o.lb,lw-pad,fs,700);c.fillText(o.lb,x+lw/2,yy+h/2);
   c.textAlign='left';const L=lines[i];
   if(L.length===1){fitFont(c,L[0],bw-lw-pad*2,fs,500);c.fillText(L[0],x+lw+pad,yy+h/2)}
   else L.forEach((t,j)=>{fitFont(c,t,bw-lw-pad*2,fs*.9,500);c.fillText(t,x+lw+pad,yy+h*(j?0.7:0.3))});
