@@ -237,7 +237,7 @@ function startRec(){
 }
 function stopRec(){recOn=false;try{rec&&rec.stop()}catch(e){}micUI();go('idle')}
 function micUI(){$('mic').classList.toggle('on',recOn);$('mic').textContent=recOn?'■ 듣는 중':'🎤 음성'}
-$('mic').addEventListener('click',()=>{if(recOn)stopRec();else{initAudio();startRec()}});
+$('mic').addEventListener('click',()=>{if(recOn)stopRec();else{initAudio();ensureCam();startRec()}});
 function initAudio(){try{ac=ac||new (window.AudioContext||window.webkitAudioContext)();ac.resume()}catch(e){}}
 
 /* ---------- 카메라 ---------- */
@@ -250,12 +250,16 @@ async function startCam(){
   const cap=track.getCapabilities?track.getCapabilities():{};
   if(cap.zoom){zoomCap=cap.zoom;zoom=cap.zoom.min||1;$('zoomb').hidden=false;$('zv').textContent=zoom.toFixed(1)+'x'}
   $('start').hidden=true;requestAnimationFrame(loop);
- }catch(e){toast('카메라를 열 수 없습니다. 카메라 권한을 허용해 주세요',3500)}
+ }catch(e){camStarting=false;const m=e&&e.name==='NotAllowedError'?'카메라 권한이 꺼져 있습니다. 주소창 왼쪽 자물쇠(또는 앱 정보) → 권한 → 카메라 허용':'카메라를 열 수 없습니다 ('+(e&&e.name||'오류')+')';$('ask').textContent=m;toast(m,4000)}
 }
+let camStarting=false;
+function ensureCam(){if(track&&track.readyState==='live')return;if(camStarting)return;camStarting=true;startCam().finally(()=>{camStarting=false})}
+// 이미 허용된 폰이면 열자마자 카메라 켜기
+try{navigator.permissions&&navigator.permissions.query({name:'camera'}).then(p=>{if(p.state==='granted')ensureCam()}).catch(()=>{})}catch(e){}
 function zoomBy(d){if(!zoomCap)return;const step=Math.max(zoomCap.step||.1,(zoomCap.max-zoomCap.min)/8);zoom=Math.min(zoomCap.max,Math.max(zoomCap.min,zoom+d*step));track.applyConstraints({advanced:[{zoom}]}).catch(()=>{});$('zv').textContent=zoom.toFixed(1)+'x'}
 $('zi').addEventListener('click',()=>zoomBy(1));$('zo').addEventListener('click',()=>zoomBy(-1));
 $('zv').addEventListener('click',()=>{if(!zoomCap)return;zoom=zoomCap.min||1;zoomBy(0)});
-$('startB').addEventListener('click',()=>{initAudio();startCam();startRec()});
+$('startB').addEventListener('click',()=>{initAudio();ensureCam();startRec()});
 
 /* 세로로 들어도 가운데를 가로 4:3으로 잘라 씀 */
 function crop(){const w=video.videoWidth,h=video.videoHeight;
@@ -291,13 +295,13 @@ function loop(){
 const safe=s=>String(s||'').replace(/[\\/:*?"<>|\s]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40);
 let busy=false;
 function shoot(){
- if(!video.videoWidth){toast('카메라를 먼저 시작하세요');return}
+ if(!video.videoWidth){ensureCam();toast('카메라를 켜는 중입니다. 화면이 보이면 다시 “기록”',2500);return}
  if(busy)return;busy=true;
  const k=crop();const out=document.createElement('canvas');out.width=k.w;out.height=k.h;const c=out.getContext('2d');
  c.drawImage(video,k.x,k.y,k.w,k.h,0,0,k.w,k.h);board(c,k.w,k.h);
  $('flash').style.opacity=1;setTimeout(()=>$('flash').style.opacity=0,120);beep(1200,.15);
  const d=new Date(),t=[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join('');
- const fn=[safe(F('loc').v),safe(String(F('body').v||'').replace(/×/g,' '))].filter(Boolean).join('_')+'.jpg'; /* 예: 25k300_균열_2.5mm_600mm.jpg */
+ const fn=([safe(F('loc').v),safe(String(F('body').v||'').replace(/×/g,' '))].filter(Boolean).join('_')||('보드판_'+t))+'.jpg'; /* 예: 25k300_균열_2.5mm_600mm.jpg */
  out.toBlob(b=>{busy=false;if(!b){toast('저장 실패');return}
   const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();
   const im=new Image();im.src=u;$('shots').prepend(im);
@@ -305,7 +309,7 @@ function shoot(){
   setTimeout(()=>{if(step==='ready')go('ready')},2000);
  },'image/jpeg',0.92);
 }
-$('shot').addEventListener('click',()=>{initAudio();shoot()});
+$('shot').addEventListener('click',()=>{initAudio();ensureCam();shoot()});
 
 /* ---------- 손으로 수정 ---------- */
 function openDlg(){
