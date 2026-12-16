@@ -148,15 +148,18 @@ function trackOf(t){const st=(t.match(STN)||[])[1];let m=t.match(YARD);
 function withDir(raw,loc){const tr=trackOf(raw);const prev=((F('loc').v||'').match(PREV)||[])[1];
  const dir=tr?tr.v:prev;const tl=trackOf(loc);if(tl)loc=tl.strip(loc);loc=norm(loc);if(!loc)loc=norm((F('loc').v||'').replace(PREV,''));return dir?dir+' '+loc:loc}
 function fmtLoc0(t){t=nums(norm(t)).replace(KPD,(m,a,b)=>a+'km'+b.padEnd(3,'0'));const m=t.match(KP);return m?t.replace(KP,m[1]+'km'+(m[2]||'0').padStart(3,'0')):t}
+const SERIAL=/(측정|지점|개소|시료|번호|위치)\s*(\d+|[일이삼사오육칠팔구십]+)\s*(번|번째)?$/;
 function fmtBody(t){
- t=nums(norm(t));const mm=/미리|밀리|mm/.test(t);
+ t=norm(t);{const m=t.match(SERIAL);if(m&&!/mm|미리|밀리|곱하기|에\s/.test(t))return norm(t.slice(0,m.index)+m[1])+'('+(/^\d+$/.test(m[2])?m[2]:kint(m[2]))+')'}
+ t=nums(t);const mm=/미리|밀리|mm/.test(t);
  const u=t.replace(/밀리미터|미리|밀리|mm/g,' ').replace(/곱하기|[×xX*,]|(?<=\d)\s*(에|와|하고)(?=\s|$|\d)/g,' ');
  const ns=u.match(/\d+(?:\.\d+)?/g)||[];const words=norm(u.replace(/\d+(?:\.\d+)?/g,' '));
  if(ns.length===2)return (words?words+' ':'')+ns[0]+'mm×'+ns[1]+'mm';
  if(ns.length===1&&mm)return (words?words+' ':'')+ns[0]+'mm';
  return norm(t);
 }
-const keepWord=v=>{if(/^[\d.]+mm/.test(v)){const w=norm((F('body').v||'').replace(/\d+\s*km?\s*\d*|[\d.]+\s*mm|[\d.]+|×/gi,' '));return w?w+' '+v:v}return v};
+const keepWord=v=>{{const m=v.match(/^(측정|지점|개소|시료|번호|위치)\(\d+\)$/),prev=F('body').v||'';if(m&&prev.includes(m[1]))return prev.replace(new RegExp(m[1]+'(\\(\\d+\\))?'),v)}
+ if(/^[\d.]+mm/.test(v)){const w=norm((F('body').v||'').replace(/\d+\s*km?\s*\d*|[\d.]+\s*mm|[\d.]+|×/gi,' '));return w?w+' '+v:v}return v};
 function fmtLoc(t){return withDir(t,fmtLoc0(t))}
 const FMT={loc:fmtLoc,body:v=>keepWord(fmtBody(v))};
 const fmt=(k,v)=>FMT[k]?FMT[k](v):norm(v);
@@ -174,7 +177,7 @@ function parse(text,target){
  const free=t=>{t=nums(t).replace(KPD,(m,a,b)=>a+'km'+b.padEnd(3,'0'));const m=t.match(KP);
   if(m){put('loc',withDir(t,fmtLoc0(m[0])));let rest=t.replace(m[0],' ');const tr=trackOf(rest);if(tr)rest=tr.strip(rest);rest=norm(rest);if(rest)put('body',keepWord(fmtBody(rest)));return}
   {const tr=trackOf(t);if(tr&&!norm(tr.strip(t))){put('loc',withDir(t,''));return}}
-  if(/\d/.test(t))put('body',keepWord(fmtBody(t)));};
+  if(SERIAL.test(norm(t))||/\d/.test(t))put('body',keepWord(fmtBody(t)));};
  if(!hits.length)free(text);
  else{if(hits[0].i>0)free(text.slice(0,hits[0].i));
   hits.forEach((h,i)=>{const v=text.slice(h.end,i+1<hits.length?hits[i+1].i:text.length).replace(/^[\s:]+/,'').replace(/[\s,.]+$/,'').trim();if(v)put(h.k,fmt(h.k,v))})}
