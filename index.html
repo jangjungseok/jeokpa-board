@@ -164,7 +164,7 @@ const keepWord=v=>{if(/^[\d.]+$/.test(v)&&MMW.test(F('body').v||'')){const w=nor
  if(/^[\d.]+mm/.test(v)){const w=norm((F('body').v||'').replace(/\d+\s*km?\s*\d*|[\d.]+\s*mm|[\d.]+|×/gi,' '));return w?w+' '+v:v}return v};
 function fmtLoc(t){return withDir(t,fmtLoc0(t))}
 const FMT={loc:fmtLoc,body:v=>keepWord(fmtBody(v))};
-const CLEAR=/^\s*(다\s*|전부\s*|모두\s*)?(지우고|지워|삭제하고|삭제|새로)\s*(후|하고|해|하고서)?\s*/;
+const CLEAR=/^\s*(?:싹\s*다|싹|다|전부|모두)?\s*(지\s*우\s*[고구기]|지\s*워\s*[고구]?|치\s*우\s*[고구]|지\s*구\s*고|지\s*어\s*고|삭\s*[제재]\s*(?:하고|해)?|새\s*로|초기화|리셋)\s*(후|하고|해|하고서|해서)?\s*/;
 /* "다 지우고 …" → 앞 내용 무시하고 새로 씀, "다 지워" → 칸 비움 */
 const fmt=(k,v)=>{if(CLEAR.test(v)){v=v.replace(CLEAR,'');if(!norm(v))return '';return k==='body'?fmtBody(v):k==='loc'?fmtLoc0(v):norm(v)}return FMT[k]?FMT[k](v):norm(v)};
 const kre=w=>w.replace(/\s/g,'').split('').join('\\s*');
