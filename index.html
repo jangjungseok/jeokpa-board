@@ -148,7 +148,11 @@ function trackOf(t){const st=(t.match(STN)||[])[1];let m=t.match(YARD);
  m=t.match(DIR);if(m)return{v:dirName(m[1]),strip:x=>x.replace(DIR,' ')};return st?{v:st,strip:x=>x.replace(STN,' ')}:null}
 function withDir(raw,loc){const tr=trackOf(raw);const prev=((F('loc').v||'').match(PREV)||[])[1];
  const dir=tr?tr.v:prev;const tl=trackOf(loc);if(tl)loc=tl.strip(loc);loc=norm(loc);if(!loc)loc=norm((F('loc').v||'').replace(PREV,''));return dir?dir+' '+loc:loc}
-function fmtLoc0(t){t=nums(norm(t)).replace(KPD,(m,a,b)=>a+'km'+b.padEnd(3,'0'));const m=t.match(KP);return m?t.replace(KP,m[1]+'km'+(m[2]||'0').padStart(3,'0')):t}
+/* 구간: "25케이 삼백에서 26케이 이백" → 25km300~26km200 */
+const KPF=t=>nums(norm(t)).replace(KPD,(m,a,b)=>a+'km'+b.padEnd(3,'0')).replace(new RegExp(KP.source,'g'),(m,a,b)=>a+'km'+(b||'0').padStart(3,'0'))
+ .replace(/(\d+km\d{3})\s*(?:에서부터|에서|부터|~|-|－|에|와|하고)\s*(\d+km\d{3})\s*(?:까지|사이)?/g,'$1~$2');
+const KMR=/\d+km\d{3}(?:~\d+km\d{3})?/;
+function fmtLoc0(t){return KPF(t)}
 const MMW=/탄산화|균열/; // 숫자 하나만 말해도 mm 붙이는 항목
 const SERIAL=/(측정|지점|개소|시료|번호|위치)\s*(\d+|[일이삼사오육칠팔구십]+)\s*(번|번째)?$/;
 function fmtBody(t){
@@ -178,8 +182,8 @@ function parse(text,target){
  S.f.forEach(o=>{[o.lb,...o.keys].forEach(w=>{const re=new RegExp(kre(w),'g');let m;while((m=re.exec(text)))all.push({i:m.index,end:m.index+m[0].length,k:o.k})})});
  all.sort((a,b)=>a.i-b.i||b.end-a.end);
  const hits=[];all.forEach(h=>{const p=hits[hits.length-1];if(!p||h.i>=p.end)hits.push(h)});
- const free=t=>{if(CLEAR.test(t)){put('body',fmt('body',t));return}t=nums(t).replace(KPD,(m,a,b)=>a+'km'+b.padEnd(3,'0'));const m=t.match(KP);
-  if(m){put('loc',withDir(t,fmtLoc0(m[0])));let rest=t.replace(m[0],' ');const tr=trackOf(rest);if(tr)rest=tr.strip(rest);rest=norm(rest);if(rest)put('body',keepWord(fmtBody(rest)));return}
+ const free=t=>{if(CLEAR.test(t)){put('body',fmt('body',t));return}t=KPF(t);const m=t.match(KMR);
+  if(m){put('loc',withDir(t,m[0]));let rest=t.replace(m[0],' ');const tr=trackOf(rest);if(tr)rest=tr.strip(rest);rest=norm(rest);if(rest)put('body',keepWord(fmtBody(rest)));return}
   {const tr=trackOf(t);if(tr&&!norm(tr.strip(t))){put('loc',withDir(t,''));return}}
   if(SERIAL.test(norm(t))||/\d/.test(t))put('body',keepWord(fmtBody(t)));};
  if(!hits.length)free(text);
@@ -216,7 +220,7 @@ function handle(raw){
  // "위치" / "내용" 처럼 항목 이름만 말하면 → 다음 말을 그 칸에 넣음
  const only=S.f.find(o=>[o.lb,...o.keys].some(w=>w.replace(/\s/g,'')===c.replace(/(을|를|수정|변경|바꿔)$/,'')));
  if(only){pending=only.k;$('ask').textContent=only.lb+'을(를) 말하세요';$('ask').className='save';beep(660);renderVals();return}
- if(pending){let k=pending;pending=null;if(k==='body'&&!CLEAR.test(t)){const n=nums(t);if(KP.test(n)&&!norm(n.replace(KP,' ').replace(DIR,' ')))k='loc'}parse(t,k);beep();go('ready');return}
+ if(pending){let k=pending;pending=null;if(k==='body'&&!CLEAR.test(t)){const n=KPF(t);if(KMR.test(n)&&!norm(n.replace(KMR,' ').replace(DIR,' ')))k='loc'}parse(t,k);beep();go('ready');return}
  const tc=parse(t,null);
  if(tc.size)beep();else toast('못 알아들었습니다: '+t);
 }
