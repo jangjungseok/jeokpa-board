@@ -93,7 +93,7 @@ const PIN_HASH='02fbfaf9c0f241c8a7366e30cafff5f6';
 async function hash(t){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode('boardcam:'+t));return [...new Uint8Array(b)].slice(0,16).map(x=>x.toString(16).padStart(2,'0')).join('')}
 let unlocked=false;try{unlocked=localStorage.getItem('bc_ok')===PIN_HASH}catch(e){}
 if(!unlocked){$('lock').hidden=false;$('pin').focus()}
-async function tryPin(){if(await hash($('pin').value)===PIN_HASH){try{localStorage.setItem('bc_ok',PIN_HASH)}catch(e){}$('lock').hidden=true}else{$('pinMsg').textContent='비밀번호가 다릅니다';$('pin').value=''}}
+async function tryPin(){if(await hash($('pin').value)===PIN_HASH){try{localStorage.setItem('bc_ok',PIN_HASH)}catch(e){}$('lock').hidden=true;initAudio();ensureCam();startRec()}else{$('pinMsg').textContent='비밀번호가 다릅니다';$('pin').value=''}}
 $('pinGo').addEventListener('click',tryPin);
 $('pin').addEventListener('keydown',e=>{if(e.key==='Enter')tryPin()});
 
@@ -239,7 +239,7 @@ function startRec(){
    if(r.isFinal){if(shotFired&&/^(기록|마크|촬영|찍어|찰칵)/.test(c))return;if(t===lastFinal.t&&Date.now()-lastFinal.at<2500)return;lastFinal={t,at:Date.now()};handle(t)}
    else{$('live').textContent='… '+t;
     if(!shotFired&&step==='ready'&&/^(기록|마크|촬영|찍어|찰칵)$/.test(c)){shotFired=true;shoot()}}};
-  rec.onerror=e=>{if(e.error==='not-allowed'){recOn=false;toast('마이크 권한을 허용해 주세요',3000);micUI()}};
+  rec.onerror=e=>{if(e.error==='not-allowed'){recOn=false;micUI();if(autoTry){autoTry=false;go('idle');$('ask').textContent='화면을 한 번 누르면 음성이 켜집니다'}else toast('마이크 권한을 허용해 주세요',3000)}};
   rec.onend=()=>{if(recOn)setTimeout(()=>{try{rec.start()}catch(e){}},120);else micUI()};}
  try{rec.start()}catch(e){}
  if(step==='idle')go(dayDone()?'ready':'name');
@@ -265,6 +265,13 @@ let camStarting=false;
 function ensureCam(){if(track&&track.readyState==='live')return;if(camStarting)return;camStarting=true;startCam().finally(()=>{camStarting=false})}
 // 이미 허용된 폰이면 열자마자 카메라 켜기
 try{navigator.permissions&&navigator.permissions.query({name:'camera'}).then(p=>{if(p.state==='granted')ensureCam()}).catch(()=>{})}catch(e){}
+/* 앱을 열면 바로 음성 모드 (마이크가 이미 허용된 폰) */
+let autoTry=false;
+function autoVoice(){if(recOn||!$('lock').hidden)return;try{navigator.permissions.query({name:'microphone'}).then(p=>{if(p.state==='granted'&&!recOn){autoTry=true;startRec();setTimeout(()=>autoTry=false,3000)}}).catch(()=>{})}catch(e){}}
+setTimeout(autoVoice,600);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')setTimeout(autoVoice,400)});
+/* 자동으로 안 켜졌으면 화면 아무 곳이나 한 번 누르면 카메라+음성 시작 */
+document.addEventListener('pointerdown',e=>{if(!$('lock').hidden||e.target.closest('button,dialog,input,select'))return;initAudio();ensureCam();if(!recOn)startRec()},{capture:true});
 function zoomBy(d){if(!zoomCap)return;const step=Math.max(zoomCap.step||.1,(zoomCap.max-zoomCap.min)/8);zoom=Math.min(zoomCap.max,Math.max(zoomCap.min,zoom+d*step));track.applyConstraints({advanced:[{zoom}]}).catch(()=>{});$('zv').textContent=zoom.toFixed(1)+'x'}
 $('zi').addEventListener('click',()=>zoomBy(1));$('zo').addEventListener('click',()=>zoomBy(-1));
 $('zv').addEventListener('click',()=>{if(!zoomCap)return;zoom=zoomCap.min||1;zoomBy(0)});
