@@ -194,7 +194,9 @@ const P={idle:'🎤 음성을 켜세요',name:'공사명을 말하세요 (“그
 function go(s){step=s;$('ask').textContent=P[s];$('ask').className='';renderVals()}
 const dayDone=()=>S.day===today()&&F('name').v;
 function handle(raw){
- const t=norm(raw);if(!t)return;$('live').textContent='들은 말: '+t;const c=t.replace(/\s/g,'');
+ let t=norm(raw);if(!t)return;
+ // 폰이 "공사명"을 "04", "04명", "공4명"으로 받아쓰는 경우
+ t=t.replace(/^(?:0\s*4|공\s*4|공\s*사)\s*(?:명|면|멍)?(?=\s|$)/,'공사명');$('live').textContent='들은 말: '+t;const c=t.replace(/\s/g,'');
  if(/^(그만|정지|음성꺼)/.test(c)){stopRec();return}
  if(/^(세팅|설정)(다시)?$/.test(c)){go('name');beep();return}
  if(/^(확대|줌인)/.test(c)){zoomBy(1);return}
