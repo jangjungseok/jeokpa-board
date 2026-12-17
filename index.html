@@ -82,6 +82,8 @@ dialog input,dialog select{font:inherit;font-size:17px;min-height:48px;padding:0
 <label>보드판 위치<select id="pos"><option value="bl">왼쪽 아래</option><option value="br">오른쪽 아래</option><option value="tl">왼쪽 위</option><option value="tr">오른쪽 위</option></select></label>
 <label>보드판 크기<select id="sz"><option value="34">작게</option><option value="42">보통</option><option value="52">크게</option></select></label>
 <div class="row"><button class="btn alt" id="setup" type="button">음성 세팅 다시</button><button class="btn" id="dlgOk" type="button">닫기</button></div>
+<h2 style="margin-top:16px">음성 기록 <small id="logN" style="font-size:14px;color:var(--mute)"></small></h2>
+<div class="row"><button class="btn alt" id="logCopy" type="button">복사</button><button class="btn alt" id="logSave" type="button">파일 저장</button><button class="btn alt" id="logDel" type="button">전부 지우기</button></div>
 </dialog>
 <div id="toast"></div>
 
@@ -197,6 +199,19 @@ const P={idle:'🎤 음성을 켜세요',name:'공사명을 말하세요 (“그
  ready:'“위치” → 스테이션, “내용” → 3.5에 500, 이상 없으면 “기록”'};
 function go(s){step=s;$('ask').textContent=P[s];$('ask').className='';renderVals()}
 const dayDone=()=>S.day===today()&&F('name').v;
+/* ---------- 음성 글자 기록 (폰 안에만 저장) ---------- */
+let LOG=[];try{LOG=JSON.parse(localStorage.getItem('bc_log')||'[]')}catch(e){}
+let logNote='';
+const hms=d=>[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
+function logIt(raw,res){const d=new Date();LOG.push(ymd(d)+' '+hms(d)+' | '+raw+' | '+res);if(LOG.length>5000)LOG=LOG.slice(-5000);try{localStorage.setItem('bc_log',JSON.stringify(LOG))}catch(e){}}
+function handleLog(raw){
+ const before=S.f.map(o=>o.v),pd=pending;logNote='';
+ try{handle(raw)}catch(e){logNote='오류 '+e.message}
+ const ch=S.f.filter((o,i)=>o.v!==before[i]).map(o=>o.lb+'='+(o.v||'(비움)'));
+ const res=[logNote,...ch].filter(Boolean).join(' / ')||(pending&&pending!==pd?(F(pending).lb+' 칸 기다림'):'변화 없음');
+ logIt(raw,res);
+}
+const logText=()=>'날짜 시간 | 들은 말 | 앱이 한 일\n'+LOG.join('\n');
 function handle(raw){
  let t=norm(raw);if(!t)return;
  // 폰이 "공사명"을 "04", "04명", "공4명"으로 받아쓰는 경우
@@ -222,7 +237,7 @@ function handle(raw){
  if(only){pending=only.k;$('ask').textContent=only.lb+'을(를) 말하세요';$('ask').className='save';beep(660);renderVals();return}
  if(pending){let k=pending;pending=null;if(k==='body'&&!CLEAR.test(t)){const n=KPF(t);if(KMR.test(n)&&!norm(n.replace(KMR,' ').replace(DIR,' ')))k='loc'}parse(t,k);beep();go('ready');return}
  const tc=parse(t,null);
- if(tc.size)beep();else toast('못 알아들었습니다: '+t);
+ if(tc.size)beep();else{logNote='못 알아들음';toast('못 알아들었습니다: '+t)}
 }
 
 /* ---------- 소리·진동 ---------- */
@@ -240,9 +255,9 @@ function startRec(){
   /* 한 마디씩 듣고 끝나면 다시 시작 (안드로이드에서 이전 말이 겹쳐 오는 문제 방지) */
   rec.onstart=()=>{shotFired=false};
   rec.onresult=e=>{const r=e.results[e.results.length-1];const t=r[0].transcript;const c=t.replace(/[\s.?!]/g,'');
-   if(r.isFinal){if(shotFired&&/^(기록|마크|촬영|찍어|찰칵)/.test(c))return;if(t===lastFinal.t&&Date.now()-lastFinal.at<2500)return;lastFinal={t,at:Date.now()};handle(t)}
+   if(r.isFinal){if(shotFired&&/^(기록|마크|촬영|찍어|찰칵)/.test(c))return;if(t===lastFinal.t&&Date.now()-lastFinal.at<2500)return;lastFinal={t,at:Date.now()};handleLog(t)}
    else{$('live').textContent='… '+t;
-    if(!shotFired&&step==='ready'&&/^(기록|마크|촬영|찍어|찰칵)$/.test(c)){shotFired=true;shoot()}}};
+    if(!shotFired&&step==='ready'&&/^(기록|마크|촬영|찍어|찰칵)$/.test(c)){shotFired=true;logNote='';shoot();logIt(t,logNote||'촬영')}}};
   rec.onerror=e=>{if(e.error==='not-allowed'){recOn=false;micUI();if(autoTry){autoTry=false;go('idle');$('ask').textContent='화면을 한 번 누르면 음성이 켜집니다'}else toast('마이크 권한을 허용해 주세요',3000)}};
   rec.onend=()=>{if(recOn)setTimeout(()=>{try{rec.start()}catch(e){}},120);else micUI()};}
  try{rec.start()}catch(e){}
@@ -315,13 +330,13 @@ function loop(){
 const safe=s=>String(s||'').replace(/[\\/:*?"<>|\s]+/g,'_').replace(/^_+|_+$/g,'').slice(0,40);
 let busy=false;
 function shoot(){
- if(!video.videoWidth){ensureCam();toast('카메라를 켜는 중입니다. 화면이 보이면 다시 “기록”',2500);return}
+ if(!video.videoWidth){logNote='촬영 실패(카메라 준비 중)';ensureCam();toast('카메라를 켜는 중입니다. 화면이 보이면 다시 “기록”',2500);return}
  if(busy)return;busy=true;
  const k=crop();const out=document.createElement('canvas');out.width=k.w;out.height=k.h;const c=out.getContext('2d');
  c.drawImage(video,k.x,k.y,k.w,k.h,0,0,k.w,k.h);board(c,k.w,k.h);
  $('flash').style.opacity=1;setTimeout(()=>$('flash').style.opacity=0,120);beep(1200,.15);
  const d=new Date(),t=[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join('');
- const fn=([safe(F('loc').v),safe(String(F('body').v||'').replace(/×/g,' '))].filter(Boolean).join('_')||('보드판_'+t))+'.jpg'; /* 예: 25k300_균열_2.5mm_600mm.jpg */
+ const fn=([safe(F('loc').v),safe(String(F('body').v||'').replace(/×/g,' '))].filter(Boolean).join('_')||('보드판_'+t))+'.jpg';logNote='촬영 '+fn; /* 예: 25k300_균열_2.5mm_600mm.jpg */
  out.toBlob(b=>{busy=false;if(!b){toast('저장 실패');return}
   const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=fn;document.body.appendChild(a);a.click();a.remove();
   const im=new Image();im.src=u;$('shots').prepend(im);
@@ -342,6 +357,11 @@ $('form').addEventListener('input',e=>{const k=e.target.id.slice(2);if(F(k)){F(k
 $('pos').addEventListener('input',e=>{S.pos=e.target.value;store()});
 $('sz').addEventListener('input',e=>{S.sz=+e.target.value;store()});
 $('dlgOk').addEventListener('click',()=>$('dlg').close());
+const logUI=()=>{$('logN').textContent=LOG.length+'줄'};
+$('edit').addEventListener('click',logUI);$('vals').addEventListener('click',logUI);
+$('logCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(logText());toast('복사됨: '+LOG.length+'줄. 적파에게 붙여 넣으세요',2500)}catch(e){toast('복사 실패, 파일 저장을 쓰세요',2500)}});
+$('logSave').addEventListener('click',()=>{const b=new Blob(['\ufeff'+logText()],{type:'text/plain'});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download='적파기록_'+ymd(new Date())+'.txt';document.body.appendChild(a);a.click();a.remove();toast('다운로드 폴더에 저장됨',2000)});
+$('logDel').addEventListener('click',()=>{if(!confirm('음성 기록 '+LOG.length+'줄을 전부 지울까요?'))return;LOG=[];try{localStorage.removeItem('bc_log')}catch(e){}logUI();toast('기록을 지웠습니다')});
 $('setup').addEventListener('click',()=>{$('dlg').close();go('name');if(!recOn){initAudio();startRec()}});
 
 renderVals();
