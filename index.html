@@ -143,26 +143,35 @@ const dirName=d=>{d=d.replace(/\s/g,'');return d==='상'?'상선':d==='하'?'하
 const NUMK='[\\d영공일이삼사오육칠팔구십]+';
 const YARD=new RegExp('(?:(?<![\\d.])('+NUMK+')\\s*번?\\s*)?(부\\s*본\\s*선|본\\s*선|측\\s*선|착\\s*발\\s*선|유\\s*치\\s*선)(?:\\s*('+NUMK+')(?:\\s*번|(?![\\d영공일이삼사오육칠팔구십백천.]|\\s*(?:k|K|케|킬|키))))?');
 const STN=/(\S+역)(?=\s|$)/;
-const PREV=/^((?:\S+역 )?(?:#\d+ )?(?:부본선|본선|측선|착발선|유치선)|상선|하선|상행|하행|단선|\S+역)/;
+const PREV=/^((?:\S+역 )?#\d+(?: (?:부본선|본선|측선|착발선|유치선))?|(?:\S+역 )?(?:부본선|본선|측선|착발선|유치선)|상선|하선|상행|하행|단선|\S+역)/;
+/* 역 선로 번호: "9번선" → "#9" (종류 없이) */
+const LINE=new RegExp('(?<![\\d.])('+NUMK+')\\s*번\\s*선(?![가-힣])');
 /* 선로: 상선/하선, 역 구내는 "부본선 3번" → "#3 부본선" */
-function trackOf(t){const st=(t.match(STN)||[])[1];let m=t.match(YARD);
+function trackOf(t){const st=(t.match(STN)||[])[1];let m=t.match(LINE);
+ if(m){const n=/^\d+$/.test(m[1])?m[1]:kint(m[1]);return{v:(st?st+' ':'')+'#'+n,strip:x=>x.replace(LINE,' ').replace(STN,' ').replace(/(?<![\d.])\d{1,2}\s*번(?!\s*선)/g,' ')}}
+ m=t.match(YARD);
  if(m){const n=m[1]||m[3];return{v:(st?st+' ':'')+(n?'#'+(/^\d+$/.test(n)?n:kint(n))+' ':'')+m[2].replace(/\s/g,''),strip:x=>x.replace(YARD,' ').replace(STN,' ')}}
  m=t.match(DIR);if(m)return{v:dirName(m[1]),strip:x=>x.replace(DIR,' ')};return st?{v:st,strip:x=>x.replace(STN,' ')}:null}
-const YT=/(부본선|본선|측선|착발선|유치선)/,TP=/^(?:(\S+역) )?(?:#(\d+) )?(부본선|본선|측선|착발선|유치선)/;
+const YT=/(부본선|본선|측선|착발선|유치선)/,TP=/^(?:(\S+역)\s*)?(?:#(\d+)\s*)?(부본선|본선|측선|착발선|유치선)?/;
 function withDir(raw,loc){const tr=trackOf(raw);const cur=F('loc').v||'';const prev=(cur.match(PREV)||[])[1];
  let dir=tr?tr.v:prev;const tl=trackOf(loc);if(tl)loc=tl.strip(loc);loc=norm(loc);
  if(!loc){loc=norm(cur.replace(PREV,''));
   /* km 없이 선 종류만 고쳐 말하면 → 역 이름·번호는 그대로 두고 종류만 바꿈 */
-  const a=tr&&tr.v.match(TP),b=cur.match(TP);if(a&&b)dir=[a[1]||b[1],(a[2]||b[2])?'#'+(a[2]||b[2]):'',a[3]].filter(Boolean).join(' ')}
- return dir?dir+' '+loc:loc}
+  /* 역 이름이 바뀌면 이전 번호는 안 가져옴 */
+  const a=tr&&tr.v.match(TP),b=cur.match(TP);
+  if(a&&b&&(a[2]||a[3])&&(b[2]||b[3])){const same=!a[1]||!b[1]||a[1]===b[1];const n=a[2]||(same&&!/^#/.test(tr.v.replace(/^\S+역\s*/,''))&&a[3]?b[2]:'');
+   dir=[a[1]||b[1],n?'#'+n:'',a[3]].filter(Boolean).join(' ')}}
+ return norm(dir?dir+' '+loc:loc)}
 /* "3번"만 말하면 → 선 번호만 바꿈 */
-function trackNo(t){const m=norm(t).match(/^#?\s*(\d+|[일이삼사오육칠팔구십]+)\s*번?$/);const cur=F('loc').v||'';if(!m||!YT.test(cur))return null;
- const n=/^\d+$/.test(m[1])?m[1]:kint(m[1]);return /#\d+/.test(cur)?cur.replace(/#\d+/,'#'+n):cur.replace(YT,'#'+n+' $1')}
+function trackNo(t){const m=norm(t).match(/^#?\s*(\d{1,2}|[일이삼사오육칠팔구십]+)\s*번?$/);const cur=F('loc').v||'';if(!m)return null;
+ const n=/^\d+$/.test(m[1])?m[1]:kint(m[1]);if(/#\d+/.test(cur))return cur.replace(/#\d+/,'#'+n);if(YT.test(cur))return cur.replace(YT,'#'+n+' $1');
+ if(/^\S+역/.test(cur))return cur.replace(/^(\S+역)/,'$1 #'+n);return null}
 /* km 찾기. "28k 500까지"만 말하면 앞 위치에 이어서 구간으로 */
 function kmOf(t){const m=t.match(KMR);if(!m)return null;let km=m[0];const cur=F('loc').v||'',c=cur.match(/\d+km\d{3}/);
  if(!km.includes('~')&&/^\s*까지/.test(t.slice(m.index+km.length))&&c&&!cur.includes('~')&&c[0]!==km)km=c[0]+'~'+km;return km}
 /* 구간: "25케이 삼백에서 26케이 이백" → 25km300~26km200 */
 const KPF=t=>nums(norm(t)).replace(KPD,(m,a,b)=>a+'km'+b.padEnd(3,'0')).replace(new RegExp(KP.source,'g'),(m,a,b)=>a+'km'+(b||'0').padStart(3,'0'))
+ .replace(/(?<![\d.]|km)(\d{1,3})\s*(?:에서부터|에서|부터)\s*(\d+)km(\d{3})/g,(m,a,b,c)=>b+'km'+a.padStart(3,'0')+'~'+b+'km'+c) /* 앞 km가 안 들린 경우 */
  .replace(/(\d+km\d{3})\s*(?:에서부터|에서|부터|~|-|－|에|와|하고)\s*(\d+km\d{3})\s*(?:까지|사이)?/g,'$1~$2');
 const KMR=/\d+km\d{3}(?:~\d+km\d{3})?/;
 function fmtLoc0(t){return KPF(t)}
@@ -171,7 +180,7 @@ const SERIAL=/(측정|지점|개소|시료|번호|위치)\s*(\d+|[일이삼사�
 function fmtBody(t){
  t=norm(t);{const m=t.match(SERIAL);if(m&&!MMW.test(t)&&!/mm|미리|밀리|곱하기|에\s/.test(t))return norm(t.slice(0,m.index)+m[1])+'('+(/^\d+$/.test(m[2])?m[2]:kint(m[2]))+')'}
  t=nums(t);const mm=/미리|밀리|mm/.test(t);
- const u=t.replace(/밀리미터|미리|밀리|mm/g,' ').replace(/곱하기|[×xX*,]|(?<=\d)\s*(에|와|하고)(?=\s|$|\d)/g,' ');
+ const u=t.replace(/밀리미터|미리|밀리|mm/g,' ').replace(/곱하기|[×xX*,]|(?<=\d)\s*(에서부터|에서|부터|에|와|하고)(?=\s|$|\d)|(?<=\d\s*)까지/g,' ');
  const ns=u.match(/\d+(?:\.\d+)?/g)||[];const words=norm(u.replace(/\d+(?:\.\d+)?/g,' '));
  if(ns.length===2)return (words?words+' ':'')+ns[0]+'mm×'+ns[1]+'mm';
  if(ns.length===1&&(mm||MMW.test(words)))return (words?words+' ':'')+ns[0]+'mm';
@@ -199,8 +208,10 @@ function parse(text,target){
  S.f.forEach(o=>{[o.lb,...o.keys].forEach(w=>{const re=new RegExp(kre(w),'g');let m;while((m=re.exec(text)))all.push({i:m.index,end:m.index+m[0].length,k:o.k})})});
  all.sort((a,b)=>a.i-b.i||b.end-a.end);
  const hits=[];all.forEach(h=>{const p=hits[hits.length-1];if(!p||h.i>=p.end)hits.push(h)});
- const free=t=>{if(CLEAR.test(t)){put('body',fmt('body',t));return}t=KPF(t);const m=t.match(KMR);
+ const free=t=>{if(CLEAR.test(t)){put('body',fmt('body',t));return}
+  if(/^\s*(?:\S+\s*년\s*)?\S+\s*월\s*\S+\s*일\s*$/.test(t)){const d=fmtDate(t);if(/^\d\d\.\d\d\.\d\d$/.test(d)){put('date',d);return}}t=KPF(t);const m=t.match(KMR);
   {const n=trackNo(t);if(n!==null){put('loc',n);return}}
+
   if(m){put('loc',withDir(t,kmOf(t)));let rest=t.replace(m[0],' ').replace(/에서부터|에서|부터|까지|사이/g,' ');const tr=trackOf(rest);if(tr)rest=tr.strip(rest);rest=norm(rest);
    if(rest){const n=trackNo(rest);if(n!==null)put('loc',n);else put('body',keepWord(fmtBody(rest)))}return}
   {const tr=trackOf(t);if(tr&&!norm(tr.strip(t))){put('loc',withDir(t,''));return}}
@@ -224,19 +235,24 @@ function logIt(raw,res){const d=new Date();LOG.push(ymd(d)+' '+hms(d)+' | '+raw+
 function handleLog(raw){
  const before=S.f.map(o=>o.v),pd=pending;logNote='';
  try{handle(raw)}catch(e){logNote='오류 '+e.message}
- const ch=S.f.filter((o,i)=>o.v!==before[i]).map(o=>o.lb+'='+(o.v||'(비움)'));
+ const chk=S.f.filter((o,i)=>o.v!==before[i]);if(chk.length)LAST={before,ch:chk.map(o=>o.k)};const ch=chk.map(o=>o.lb+'='+(o.v||'(비움)'));
  const res=[logNote,...ch].filter(Boolean).join(' / ')||(pending&&pending!==pd?(F(pending).lb+' 칸 기다림'):'변화 없음');
  logIt(raw,res);
 }
 const logText=()=>'날짜 시간 | 들은 말 | 앱이 한 일\n'+LOG.join('\n');
 /* 자주 잘못 듣는 말 바로잡기 (음성 기록 분석 12-17) */
-const FIXES=[[/슈\s*미\s*트\s*(?:에\s*뭐|에\s*머|해\s*머|햄\s*머|헤\s*머)/g,'슈미트해머'],[/(?:구|부|무)\s*(?:본|분|번|봉)\s*선/g,'부본선'],
+const FIXES=[[/슈\s*미\s*트\s*(?:에\s*뭐|에\s*머|해\s*머|햄\s*머|헤\s*머)/g,'슈미트해머'],[/(?:구|부|무)\s*(?:본|분|봉)\s*선|복\s*[원본]\s*선|보\s*본\s*선|보\s*건\s*소\s*원/g,'부본선'],
+ [/괴\s*도/g,'궤도'],[/분\s*위\s*기/g,'분기기'],[/(?:친\s*목|칠\s*목|짐\s*목|제\s*목)(?=\s*(?:균열|빈혈|파손|$))/g,'침목'],[/친\s*목/g,'침목'],[/빈\s*혈/g,'균열'],[/화\s*선/g,'하선'],[/화\s*행/g,'하행'],
  [/(?<=[kK]|케\s*이|게\s*이|케|게)\s*([일이삼사오육칠팔구]?)\s*벽/g,' $1백'],[/외관\s+조사/g,'외관조사'],[/기본\s*과업/g,'기본과업'],[/선택\s*과(?:업)?(?![가-힣])/g,'선택과업'],[/반발\s+경도/g,'반발경도']];
+let LAST=null;
 function fixes(t){FIXES.forEach(([a,b])=>t=t.replace(a,b));
+ /* "내용이 아니라 공사명" → 방금 잘못 들어간 글을 그 칸으로 옮김 */
+ {const lab=w=>S.f.find(o=>[o.lb,...o.keys].some(x=>x.replace(/\s/g,'')===w));const m=t.replace(/\s/g,'').match(/^(.+?)(?:이|가)?(?:아니라|아니고|말고)(.+?)(?:이야|야|입니다|에)?$/);
+  if(m){const A=lab(m[1])||lab(m[1].replace(/[이가]$/,'')),B=lab(m[2]);if(A&&B&&A!==B&&LAST&&LAST.ch.includes(A.k)){const v=A.v;A.v=LAST.before[S.f.indexOf(A)];B.v=fmt(B.k,v);done();logNote=A.lb+'→'+B.lb+' 옮김';beep();return ''}}}
  /* 고쳐 말하기: "9번이 아니라 3번", "본선 말고 부본선" → 앞의 틀린 말은 버림 */
  t=t.replace(/\S+\s*(?:이|가)?\s*(?:아니라|아니고|말고)\s*/g,' ');return norm(t)}
 function handle(raw){
- let t=norm(raw);if(!t)return;t=fixes(t);if(!t)return;
+ let t=norm(raw);if(!t)return;t=fixes(t);if(!t){go(step==='idle'?'ready':step);return}
  // 폰이 "공사명"을 "04", "04명", "공4명"으로 받아쓰는 경우
  t=t.replace(/^(?:0\s*4|공\s*4|공\s*사)\s*(?:명|면|멍)?(?=\s|$)/,'공사명');$('live').textContent='들은 말: '+t;const c=t.replace(/\s/g,'');
  if(/^(그만|정지|음성꺼)/.test(c)){stopRec();return}
@@ -244,9 +260,15 @@ function handle(raw){
  if(/^(확대|줌인)/.test(c)){zoomBy(1);return}
  if(/^(축소|줌아웃)/.test(c)){zoomBy(-1);return}
  const keep=/^(그대로|네|예|다음|통과|맞아|좋아)/.test(c);
- if(step==='name'||step==='kind'||step==='body'){
+ const only=S.f.find(o=>[o.lb,...o.keys].some(w=>w.replace(/\s/g,'')===c.replace(/(을|를|수정|변경|바꿔)$/,'')));
+ const setup=step==='name'||step==='kind'||step==='body';
+ /* 아침 세팅 중이라도 칸 이름만 말하면 그 칸을 기다림 */
+ if(setup&&only){pending=only.k;$('ask').textContent=only.lb+'을(를) 말하세요';$('ask').className='save';beep(660);renderVals();return}
+ if(setup&&pending&&!keep){const k=pending;pending=null;parse(t,k);beep();if(k!==step){go(step);return}}
+ else if(setup){
   if(!keep)parse(t,hasLabel(t)?null:step);
-  beep();
+  beep();}
+ if(setup){
   if(step==='name')go('kind');else if(step==='kind')go('body');else{S.day=today();store();go('ready')}
   return;
  }
@@ -256,9 +278,8 @@ function handle(raw){
   shoot();return;
  }
  // "위치" / "내용" 처럼 항목 이름만 말하면 → 다음 말을 그 칸에 넣음
- const only=S.f.find(o=>[o.lb,...o.keys].some(w=>w.replace(/\s/g,'')===c.replace(/(을|를|수정|변경|바꿔)$/,'')));
  if(only){pending=only.k;$('ask').textContent=only.lb+'을(를) 말하세요';$('ask').className='save';beep(660);renderVals();return}
- if(pending){let k=pending;pending=null;if(k==='body'&&!CLEAR.test(t)){const n=KPF(t);if(KMR.test(n)&&!norm(n.replace(KMR,' ').replace(DIR,' ')))k='loc'}parse(t,k);beep();go('ready');return}
+ if(pending){let k=pending;pending=null;if(k==='body'&&!CLEAR.test(t)){const n=KPF(t);if(KMR.test(n)){let r=n.replace(KMR,' ').replace(/에서부터|에서|부터|까지/g,' ');const tr=trackOf(r);if(tr)r=tr.strip(r);if(!norm(r.replace(DIR,' ')))k='loc'}}parse(t,k);beep();go('ready');return}
  const tc=parse(t,null);
  if(tc.size)beep();else{logNote='못 알아들음';toast('못 알아들었습니다: '+t)}
 }
