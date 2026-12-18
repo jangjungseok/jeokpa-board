@@ -116,9 +116,9 @@ F('date').v=today();
 const store=()=>{try{localStorage.setItem('bc_state',JSON.stringify(S))}catch(e){}};
 const toast=(t,ms)=>{const e=$('toast');e.textContent=t;e.style.display='block';clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display='none',ms||1800)};
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let step='idle',pending=null;
+let step='idle',sel=null; /* sel: 빨간 칸 (항목을 부르면 켜짐) */
 function renderVals(){
- const cur=pending||{name:'name',kind:'kind',body:'body',ready:'loc'}[step];
+ const cur=sel;
  $('vals').innerHTML=S.f.map(o=>`<div class="v${cur===o.k?' cur':''}"><b>${esc(o.lb)}</b><span>${esc(o.v||'—')}</span></div>`).join('');
 }
 function done(){renderVals();store()}
@@ -224,19 +224,18 @@ function parse(text,target){
 
 /* ---------- 단계 ---------- */
 const P={idle:'🎤 음성을 켜세요',name:'공사명을 말하세요 (“그대로” 가능)',kind:'공종을 말하세요 (“그대로” 가능)',body:'내용을 말하세요 (예: 균열 이점삼 육백)',
- ready:'“위치” → 스테이션, “내용” → 3.5에 500, 이상 없으면 “기록”'};
-function go(s){step=s;$('ask').textContent=P[s];$('ask').className='';renderVals()}
-const dayDone=()=>S.day===today()&&F('name').v;
+ ready:'항목 이름(공종·위치·내용…)을 부르면 빨간색 → 말하면 기입, “기록” = 촬영'};
+function go(s){step=s;if(s==='ready'&&sel){$('ask').textContent=F(sel).lb+' — 말하면 기입 · 수정: “9 말고 8” · 해제: “끝”';$('ask').className='save'}else{$('ask').textContent=P[s];$('ask').className=''}renderVals()}
 /* ---------- 음성 글자 기록 (폰 안에만 저장) ---------- */
 let LOG=[];try{LOG=JSON.parse(localStorage.getItem('bc_log')||'[]')}catch(e){}
 let logNote='';
 const hms=d=>[d.getHours(),d.getMinutes(),d.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
 function logIt(raw,res){const d=new Date();LOG.push(ymd(d)+' '+hms(d)+' | '+raw+' | '+res);if(LOG.length>5000)LOG=LOG.slice(-5000);try{localStorage.setItem('bc_log',JSON.stringify(LOG))}catch(e){}}
 function handleLog(raw){
- const before=S.f.map(o=>o.v),pd=pending;logNote='';
+ const before=S.f.map(o=>o.v),pd=sel;logNote='';
  try{handle(raw)}catch(e){logNote='오류 '+e.message}
  const chk=S.f.filter((o,i)=>o.v!==before[i]);if(chk.length)LAST={before,ch:chk.map(o=>o.k)};const ch=chk.map(o=>o.lb+'='+(o.v||'(비움)'));
- const res=[logNote,...ch].filter(Boolean).join(' / ')||(pending&&pending!==pd?(F(pending).lb+' 칸 기다림'):'변화 없음');
+ const res=[logNote,...ch].filter(Boolean).join(' / ')||(sel!==pd?(sel?F(sel).lb+' 빨간색':'빨간색 해제'):'변화 없음');
  logIt(raw,res);
 }
 const logText=()=>'날짜 시간 | 들은 말 | 앱이 한 일\n'+LOG.join('\n');
@@ -249,37 +248,38 @@ function fixes(t){FIXES.forEach(([a,b])=>t=t.replace(a,b));
  /* "내용이 아니라 공사명" → 방금 잘못 들어간 글을 그 칸으로 옮김 */
  {const lab=w=>S.f.find(o=>[o.lb,...o.keys].some(x=>x.replace(/\s/g,'')===w));const m=t.replace(/\s/g,'').match(/^(.+?)(?:이|가)?(?:아니라|아니고|말고)(.+?)(?:이야|야|입니다|에)?$/);
   if(m){const A=lab(m[1])||lab(m[1].replace(/[이가]$/,'')),B=lab(m[2]);if(A&&B&&A!==B&&LAST&&LAST.ch.includes(A.k)){const v=A.v;A.v=LAST.before[S.f.indexOf(A)];B.v=fmt(B.k,v);done();logNote=A.lb+'→'+B.lb+' 옮김';beep();return ''}}}
- /* 고쳐 말하기: "9번이 아니라 3번", "본선 말고 부본선" → 앞의 틀린 말은 버림 */
- t=t.replace(/\S+\s*(?:이|가)?\s*(?:아니라|아니고|말고)\s*/g,' ');return norm(t)}
+ return norm(t)}
 function handle(raw){
  let t=norm(raw);if(!t)return;t=fixes(t);if(!t){go(step==='idle'?'ready':step);return}
  // 폰이 "공사명"을 "04", "04명", "공4명"으로 받아쓰는 경우
  t=t.replace(/^(?:0\s*4|공\s*4|공\s*사)\s*(?:명|면|멍)?(?=\s|$)/,'공사명');$('live').textContent='들은 말: '+t;const c=t.replace(/\s/g,'');
  if(/^(그만|정지|음성꺼)/.test(c)){stopRec();return}
- if(/^(세팅|설정)(다시)?$/.test(c)){go('name');beep();return}
+ 
  if(/^(확대|줌인)/.test(c)){zoomBy(1);return}
  if(/^(축소|줌아웃)/.test(c)){zoomBy(-1);return}
- const keep=/^(그대로|네|예|다음|통과|맞아|좋아)/.test(c);
- const only=S.f.find(o=>[o.lb,...o.keys].some(w=>w.replace(/\s/g,'')===c.replace(/(을|를|수정|변경|바꿔)$/,'')));
- const setup=step==='name'||step==='kind'||step==='body';
- /* 아침 세팅 중이라도 칸 이름만 말하면 그 칸을 기다림 */
- if(setup&&only){pending=only.k;$('ask').textContent=only.lb+'을(를) 말하세요';$('ask').className='save';beep(660);renderVals();return}
- if(setup&&pending&&!keep){const k=pending;pending=null;parse(t,k);beep();if(k!==step){go(step);return}}
- else if(setup){
-  if(!keep)parse(t,hasLabel(t)?null:step);
-  beep();}
- if(setup){
-  if(step==='name')go('kind');else if(step==='kind')go('body');else{S.day=today();store();go('ready')}
-  return;
- }
- if(SHOT.test(c)){
-  const pre=t.slice(0,t.search(SHOT_SP)).trim();
-  if(pre)parse(pre,null);
-  shoot();return;
- }
- // "위치" / "내용" 처럼 항목 이름만 말하면 → 다음 말을 그 칸에 넣음
- if(only){pending=only.k;$('ask').textContent=only.lb+'을(를) 말하세요';$('ask').className='save';beep(660);renderVals();return}
- if(pending){let k=pending;pending=null;if(k==='body'&&!CLEAR.test(t)){const n=KPF(t);if(KMR.test(n)){let r=n.replace(KMR,' ').replace(/에서부터|에서|부터|까지/g,' ');const tr=trackOf(r);if(tr)r=tr.strip(r);if(!norm(r.replace(DIR,' ')))k='loc'}}parse(t,k);beep();go('ready');return}
+ const lab=w=>S.f.find(o=>[o.lb,...o.keys].some(x=>x.replace(/\s/g,'')===w));
+ const only=lab(c.replace(/(을|를|수정|변경|바꿔|칸)$/,''));
+ /* 해제: "끝", "완료" 한마디 */
+ if(/^(끝|완료|해제|종료|끝났어|됐어)$/.test(c)){sel=null;logNote='빨간색 해제';beep(500);go('ready');return}
+ /* 기록: 한마디로 또는 끝에 붙여 말하면 촬영 (찍으면 빨간색 해제) */
+ const SH=/(?:기\s*록|마\s*크|촬\s*영|찍\s*어|찰\s*칵)\s*(?:해|해줘|하자|해요)?$/;
+ if(SH.test(t)){const pre=t.replace(SH,'').trim();if(pre)parse(pre,null);sel=null;shoot();return}
+ /* 항목 이름만 → 그 칸이 빨간색 */
+ if(only){sel=only.k;beep(660);go('ready');return}
+ /* 고쳐 말하기: "9 말고 8", "부본선 말고 측선", "위치 9번이 아니라 3번" */
+ {const m=t.match(/^(.+?)\s*(?:이|가)?\s*(?:말고|아니고|아니라|대신)\s*(.+?)\s*(?:이야|야|입니다|으로|로)?$/);
+  if(m){let A=m[1].trim(),B=m[2].trim();
+   const pl=S.f.find(o=>[o.lb,...o.keys].some(x=>new RegExp('^'+kre(x)+'\\s+').test(A)));if(pl){sel=pl.k;A=A.replace(new RegExp('^('+[pl.lb,...pl.keys].map(kre).join('|')+')\\s*'),'')}
+   const nn=x=>{const y=nums(x).replace(/\s*번$/,'').trim();return y};A=nn(A);B=nn(B);
+   const esc2=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+   const re=/^[\d.]+$/.test(A)?new RegExp('(?<![\\d.])'+esc2(A)+'(?![\\d.])'):new RegExp(esc2(A).replace(/\s+/g,'\\s*'));
+   const order=sel?[sel]:['loc','body','kind','name'];
+   for(const k of order){const o=F(k);if(o.v&&re.test(o.v)){let nv=o.v.replace(re,B);if(k==='body')nv=nv.replace(/(\d)\s*mm/g,'$1mm');o.v=nv;touched=new Set([k]);done();beep();go('ready');return}}
+   logNote='못 찾음: '+A;toast('“'+A+'”을(를) '+(sel?F(sel).lb+' 칸에서 ':'')+'못 찾았습니다',2500);go('ready');return}}
+ /* 빨간 칸이 있으면 → 그 칸을 통째로 새로 씀 (km 말은 위치로) */
+ if(sel&&hasLabel(t)){parse(t,null);const h=S.f.find(o=>[o.lb,...o.keys].some(w=>new RegExp('^\\s*'+kre(w)).test(t)));if(h)sel=h.k;beep();go('ready');return}
+ if(sel){let k=sel;if(k!=='loc'&&!CLEAR.test(t)){const n=KPF(t);if(KMR.test(n)){let r=n.replace(KMR,' ').replace(/에서부터|에서|부터|까지/g,' ');const tr=trackOf(r);if(tr)r=tr.strip(r);if(!norm(r.replace(DIR,' ')))k='loc'}}
+  parse(t,k);beep();go('ready');return}
  const tc=parse(t,null);
  if(tc.size)beep();else{logNote='못 알아들음';toast('못 알아들었습니다: '+t)}
 }
@@ -305,7 +305,7 @@ function startRec(){
   rec.onerror=e=>{if(e.error==='not-allowed'){recOn=false;micUI();if(autoTry){autoTry=false;go('idle');$('ask').textContent='화면을 한 번 누르면 음성이 켜집니다'}else toast('마이크 권한을 허용해 주세요',3000)}};
   rec.onend=()=>{if(recOn)setTimeout(()=>{try{rec.start()}catch(e){}},120);else micUI()};}
  try{rec.start()}catch(e){}
- if(step==='idle')go(dayDone()?'ready':'name');
+ if(step==='idle')go('ready');
 }
 function stopRec(){recOn=false;try{rec&&rec.stop()}catch(e){}micUI();go('idle')}
 function micUI(){$('mic').classList.toggle('on',recOn);$('mic').textContent=recOn?'■ 듣는 중':'🎤 음성'}
@@ -375,7 +375,7 @@ const safe=s=>String(s||'').replace(/[\\/:*?"<>|\s]+/g,'_').replace(/^_+|_+$/g,'
 let busy=false;
 function shoot(){
  if(!video.videoWidth){logNote='촬영 실패(카메라 준비 중)';ensureCam();toast('카메라를 켜는 중입니다. 화면이 보이면 다시 “기록”',2500);return}
- if(busy)return;busy=true;
+ if(busy)return;busy=true;sel=null;
  const k=crop();const out=document.createElement('canvas');out.width=k.w;out.height=k.h;const c=out.getContext('2d');
  c.drawImage(video,k.x,k.y,k.w,k.h,0,0,k.w,k.h);board(c,k.w,k.h);
  $('flash').style.opacity=1;setTimeout(()=>$('flash').style.opacity=0,120);beep(1200,.15);
@@ -406,7 +406,7 @@ $('edit').addEventListener('click',logUI);$('vals').addEventListener('click',log
 $('logCopy').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(logText());toast('복사됨: '+LOG.length+'줄. 적파에게 붙여 넣으세요',2500)}catch(e){toast('복사 실패, 파일 저장을 쓰세요',2500)}});
 $('logSave').addEventListener('click',()=>{const b=new Blob(['\ufeff'+logText()],{type:'text/plain'});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download='적파기록_'+ymd(new Date())+'.txt';document.body.appendChild(a);a.click();a.remove();toast('다운로드 폴더에 저장됨',2000)});
 $('logDel').addEventListener('click',()=>{if(!confirm('음성 기록 '+LOG.length+'줄을 전부 지울까요?'))return;LOG=[];try{localStorage.removeItem('bc_log')}catch(e){}logUI();toast('기록을 지웠습니다')});
-$('setup').addEventListener('click',()=>{$('dlg').close();go('name');if(!recOn){initAudio();startRec()}});
+$('setup').addEventListener('click',()=>{$('dlg').close();sel=null;go('ready');if(!recOn){initAudio();startRec()}});
 
 renderVals();
 if('serviceWorker' in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
